@@ -6,16 +6,21 @@ import com.codeborne.selenide.SelenideElement;
 import context.Context;
 import entities.Product;
 import helpers.AllureAssert;
+import io.qameta.allure.Allure;
 import io.qameta.allure.Step;
 import org.openqa.selenium.*;
 import org.openqa.selenium.interactions.Actions;
+import org.openqa.selenium.support.ui.ExpectedConditions;
+import org.openqa.selenium.support.ui.FluentWait;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
 import static com.codeborne.selenide.Selenide.*;
 import static com.codeborne.selenide.WebDriverRunner.getWebDriver;
 import static org.openqa.selenium.Keys.*;
+import static org.openqa.selenium.support.ui.ExpectedConditions.visibilityOfElementLocated;
 import static properties.Properties.testProperties;
 import static properties.Properties.xpathProperties;
 
@@ -72,12 +77,35 @@ public class YandexMarketPage extends BasePage {
      * @author Сергей Лужин
      */
     @Step("Выбираем бренды {brands} в фильтрах")
-    public YandexMarketPage setFilterBrands(List<String> brands) {
+    public YandexMarketPage setFilterBrands_SELENIDE(List<String> brands) {
         for (String brand : brands) {
             //SelenideElement oldElement = $$x(xpathProperties.ymCardsOnAllPagesXpath()).get(0);
             String xpath = xpathProperties.ymFilterBrandXpath().replace("*brand*", brand);
             $x(xpath).click();
             //oldElement.shouldNotBe(Condition.visible);
+        }
+        return this;
+    }
+
+    @Step("Выбираем бренды {brands} в фильтрах")
+    public YandexMarketPage setFilterBrands(List<String> brands) {
+        WebDriver driver = getWebDriver();
+        FluentWait<WebDriver> fluentWait = new FluentWait<>(driver)
+                .withTimeout(Duration.ofSeconds(testProperties.defaultTimeout()))
+                .ignoring(StaleElementReferenceException.class);
+        for (String brand : brands) {
+            String xpath = xpathProperties.ymFilterBrandXpath().replace("*brand*", brand);
+
+            WebElement brandFilterElement = fluentWait.until(
+                    visibilityOfElementLocated(By.xpath(xpath))
+            );
+
+            List<WebElement> oldProductElements =
+                    driver.findElements(By.xpath(xpathProperties.ymCardsOnAllPagesXpath()));
+
+            brandFilterElement.click();
+
+            fluentWait.until(ExpectedConditions.stalenessOf(oldProductElements.get(0)));
         }
         return this;
     }
@@ -89,50 +117,37 @@ public class YandexMarketPage extends BasePage {
      * @author Сергей Лужин
      */
     @Step("Получаем все товары на странице")
-    public YandexMarketPage scrollToBottomAndCollectAllProducts() {
-        int currentIndex;
-        context.put(Context.PRODUCTS_ON_PAGE, new ArrayList<Product>());
-
+    public YandexMarketPage getProductsOnPage() {
+        int currentIndex = 0;
+        WebDriver driver = getWebDriver();
+        productsOnPage = new ArrayList<>();
         while (true) {
-            currentIndex = context.<ArrayList<Product>>get(Context.PRODUCTS_ON_PAGE).size();
-
             ElementsCollection loadedProductElements = $$x(xpathProperties.ymCardsOnAllPagesXpath());
+            currentIndex = productsOnPage.size();
+            for (int i = currentIndex; i < loadedProductElements.size(); i++) {
+                SelenideElement currentElement = loadedProductElements.get(i);
+                currentElement.scrollTo();
+                productsOnPage.add(
+                        new Product(getProductCardTitle(currentElement), getProductCardPrice(currentElement)));
+                currentIndex = productsOnPage.size();
+            }
+            boolean pageWasUpdated = false;
+            for (int i = 0; i < 10; i++) {
+                new Actions(getWebDriver())
+                        .sendKeys(PAGE_DOWN)
+                        .perform();
 
-            if (currentIndex < loadedProductElements.size()) {
-                SelenideElement targetElement = loadedProductElements.get(currentIndex);
-                if (!targetElement.$x(xpathProperties.ymCardHrefAddonXpath()).getAttribute("href").isEmpty() &&
-                        targetElement.isEnabled() &&
-                        targetElement.isDisplayed()) {
-                    /*new Actions(driver)
-                            .sendKeys(DOWN)
-                            .moveToElement(loadedProductElements.get(currentIndex).findElement(By.xpath(xpathProperties.ymCardCartButtonAddonXpath())))
-                            .perform();*/
-                   // targetElement.sendKeys(DOWN);
-                    targetElement.scrollTo();
+                loadedProductElements = $$x(xpathProperties.ymCardsOnAllPagesXpath());
+
+                if (loadedProductElements.size() > currentIndex) {
+                    pageWasUpdated = true;
+                    break;
                 }
 
-                //Product.saveProductFromElement(targetElement, this);
-                context.<ArrayList<Product>>get(Context.PRODUCTS_ON_PAGE).add(
-                        new Product(getProductCardTitle(targetElement), getProductCardPrice(targetElement)));
-            } else {
-                boolean pageWasUpdated = false;
-                for (int i = 0; i < 5; i++) {
-                    new Actions(getWebDriver())
-                            .sendKeys(PAGE_DOWN)
-                            .perform();
-
-                    loadedProductElements = $$x(xpathProperties.ymCardsOnAllPagesXpath());
-
-                    if (loadedProductElements.size() > currentIndex) {
-                        pageWasUpdated = true;
-                        break;
-                    }
-
-                    sleep(testProperties.defaultTimeoutBeetweenUpdatesMs());
-                }
-                if (!pageWasUpdated) {
-                    return this;
-                }
+                sleep(testProperties.defaultTimeoutBeetweenUpdatesMs());
+            }
+            if (!pageWasUpdated) {
+                return this;
             }
         }
     }
@@ -154,25 +169,7 @@ public class YandexMarketPage extends BasePage {
         }
 
         SelenideElement titleElement = element.$x(xpathProperties.ymCardTitleAddonXpath());
-
-        long end = System.currentTimeMillis() + testProperties.defaultTimeout();
-
-        while (System.currentTimeMillis() < end) {
-            /*fluentWait.until(d ->
-                    ExpectedConditions.visibilityOf(titleElement)
-            );*/
-
-            titleElement.shouldBe(Condition.visible);
-
-            String text = titleElement.getText().trim();
-
-            if (!text.isEmpty()) {
-                title = text;
-                break;
-            }
-
-            sleep(testProperties.defaultTimeoutBeetweenUpdatesMs());
-        }
+        title = titleElement.getText().trim();
         return title;
     }
 
@@ -194,40 +191,22 @@ public class YandexMarketPage extends BasePage {
         }
 
         SelenideElement priceElement = element.$x(xpathProperties.ymCardPriceAddonXpath());
+        price = Integer.parseInt(priceElement.getText().trim()
+                .replaceAll("[\\s\\u00A0\\u2006\\u2007\\u2008\\u2009\\u200A]", "")
+                .replaceAll("\\D", ""));
 
-        long end = System.currentTimeMillis() + testProperties.defaultTimeout();
-
-        while (System.currentTimeMillis() < end) {
-            /*fluentWait.until(d ->
-                    ExpectedConditions.visibilityOf(priceElement)
-            );*/
-
-            priceElement.shouldBe(Condition.visible);
-
-            String text = priceElement.getText().trim();
-
-            if (!text.isEmpty()) {
-                price = Integer.parseInt(text
-                        .replaceAll("[\\s\\u00A0\\u2006\\u2007\\u2008\\u2009\\u200A]", "")
-                        .replaceAll("\\D", ""));
-                break;
-            }
-
-            sleep(testProperties.defaultTimeoutBeetweenUpdatesMs());
-        }
         return price;
     }
 
     @Step("Проверяем, что найденные товары соответсвуют фильтрам товаров {brands} и {subbrands}")
     public YandexMarketPage checkThatProductsOnPageBelongTo(List<String> brands, List<String> subbrands) {
-        //List<String> productTitlesOnPage = getAllProductTitles();
         List<String> wrongTitles = new ArrayList<>();
 
         List<String> combinedBrandsAndSubbrands = new ArrayList<>(brands);
         combinedBrandsAndSubbrands.addAll(subbrands);
         System.out.println(combinedBrandsAndSubbrands);
 
-        for (Product product: context.<ArrayList<Product>>get(Context.PRODUCTS_ON_PAGE)) {
+        for (Product product: productsOnPage) {
             boolean containsBrand = combinedBrandsAndSubbrands.stream()
                     .map(String::toLowerCase)
                     .anyMatch(brand -> product.getTitle().toLowerCase().contains(brand));

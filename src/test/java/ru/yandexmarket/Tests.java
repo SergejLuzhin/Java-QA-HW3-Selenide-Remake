@@ -22,7 +22,7 @@ public class Tests extends BaseTests{
                 .chooseCategory(category)
                 .chooseSubcategory(subcategory)
                 .setFilterBrands(brands)
-                .scrollToBottomAndCollectAllProducts()
+                .getProductsOnPage()
                 .checkThatProductsOnPageBelongTo(brands, subbrands);
     }
 }

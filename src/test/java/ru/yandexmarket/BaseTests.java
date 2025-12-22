@@ -17,7 +17,10 @@ public class BaseTests {
     @BeforeEach
     public void option(){
         Configuration.timeout = testProperties.defaultTimeout();
+        System.setProperty("webdriver.chrome.driver",
+                "/Users/sergeyluzhin/Documents/Intellij IDEA/Java QA/WebDrivers/chromedriver_114");
         Configuration.browser = "chrome";
+        //Configuration.browserBinary = testProperties.driverChrome();
         Configuration.browserSize = "1600x900";
         Configuration.pageLoadStrategy = "normal";
     }
