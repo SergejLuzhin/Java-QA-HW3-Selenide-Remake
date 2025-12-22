@@ -1,12 +1,10 @@
 package pages;
 
-import com.codeborne.selenide.Condition;
 import com.codeborne.selenide.ElementsCollection;
 import com.codeborne.selenide.SelenideElement;
 import context.Context;
 import entities.Product;
 import helpers.AllureAssert;
-import io.qameta.allure.Allure;
 import io.qameta.allure.Step;
 import org.openqa.selenium.*;
 import org.openqa.selenium.interactions.Actions;
@@ -18,9 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static com.codeborne.selenide.Selenide.*;
-import static com.codeborne.selenide.WebDriverRunner.getWebDriver;
 import static org.openqa.selenium.Keys.*;
-import static org.openqa.selenium.support.ui.ExpectedConditions.visibilityOfElementLocated;
 import static properties.Properties.testProperties;
 import static properties.Properties.xpathProperties;
 
@@ -28,14 +24,9 @@ import static properties.Properties.xpathProperties;
 public class YandexMarketPage extends BasePage {
 
     /**
-     * Коллекция товаров, отображённых на текущей странице.
-     * Заполняется на основе найденных карточек товаров.
-     */
-    public List<Product> productsOnPage;
-
-    /**
      * Нажимает кнопку каталога.
      *
+     * @return текущий экземпляр страницы {@code YandexMarketPage} для поддержки chain-вызовов
      * @author Сергей Лужин
      */
     @Step("Открываем каталог на Яндекс Маркете")
@@ -48,6 +39,7 @@ public class YandexMarketPage extends BasePage {
      * Наводит курсор на категорию каталога.
      *
      * @param category название категории
+     * @return текущий экземпляр страницы {@code YandexMarketPage} для поддержки chain-вызовов
      * @author Сергей Лужин
      */
     @Step("Наводимся на категорию {category} в каталоге")
@@ -74,36 +66,22 @@ public class YandexMarketPage extends BasePage {
      * Устанавливает фильтры брендов, кликая по каждому бренду в списке.
      *
      * @param brands список брендов для фильтрации
+     * @return текущий экземпляр страницы {@code YandexMarketPage} для поддержки chain-вызовов
      * @author Сергей Лужин
      */
     @Step("Выбираем бренды {brands} в фильтрах")
-    public YandexMarketPage setFilterBrands_SELENIDE(List<String> brands) {
-        for (String brand : brands) {
-            //SelenideElement oldElement = $$x(xpathProperties.ymCardsOnAllPagesXpath()).get(0);
-            String xpath = xpathProperties.ymFilterBrandXpath().replace("*brand*", brand);
-            $x(xpath).click();
-            //oldElement.shouldNotBe(Condition.visible);
-        }
-        return this;
-    }
-
-    @Step("Выбираем бренды {brands} в фильтрах")
     public YandexMarketPage setFilterBrands(List<String> brands) {
-        WebDriver driver = getWebDriver();
+        WebDriver driver = context.get(Context.DRIVER);
         FluentWait<WebDriver> fluentWait = new FluentWait<>(driver)
                 .withTimeout(Duration.ofSeconds(testProperties.defaultTimeout()))
                 .ignoring(StaleElementReferenceException.class);
         for (String brand : brands) {
             String xpath = xpathProperties.ymFilterBrandXpath().replace("*brand*", brand);
 
-            WebElement brandFilterElement = fluentWait.until(
-                    visibilityOfElementLocated(By.xpath(xpath))
-            );
-
             List<WebElement> oldProductElements =
                     driver.findElements(By.xpath(xpathProperties.ymCardsOnAllPagesXpath()));
 
-            brandFilterElement.click();
+            $x(xpath).click();
 
             fluentWait.until(ExpectedConditions.stalenessOf(oldProductElements.get(0)));
         }
@@ -113,27 +91,29 @@ public class YandexMarketPage extends BasePage {
     /**
      * Последовательно прокручивает страницу вниз и собирает все товары,
      * добавляя их в список {@code productsOnPage}, пока не будет достигнут конец страницы.
-     *
+     * @return текущий экземпляр страницы {@code YandexMarketPage} для поддержки chain-вызовов
      * @author Сергей Лужин
      */
     @Step("Получаем все товары на странице")
     public YandexMarketPage getProductsOnPage() {
-        int currentIndex = 0;
-        WebDriver driver = getWebDriver();
-        productsOnPage = new ArrayList<>();
+        int currentIndex;
+        WebDriver driver = context.get(Context.DRIVER);
+        context.put(Context.PRODUCTS_ON_PAGE, new ArrayList<Product>());
         while (true) {
             ElementsCollection loadedProductElements = $$x(xpathProperties.ymCardsOnAllPagesXpath());
-            currentIndex = productsOnPage.size();
+            currentIndex = context.<ArrayList<Product>>get(Context.PRODUCTS_ON_PAGE).size();
             for (int i = currentIndex; i < loadedProductElements.size(); i++) {
                 SelenideElement currentElement = loadedProductElements.get(i);
                 currentElement.scrollTo();
-                productsOnPage.add(
+
+                context.<ArrayList<Product>>get(Context.PRODUCTS_ON_PAGE).add(
                         new Product(getProductCardTitle(currentElement), getProductCardPrice(currentElement)));
-                currentIndex = productsOnPage.size();
+
+                currentIndex = context.<ArrayList<Product>>get(Context.PRODUCTS_ON_PAGE).size();
             }
             boolean pageWasUpdated = false;
             for (int i = 0; i < 10; i++) {
-                new Actions(getWebDriver())
+                new Actions(driver)
                         .sendKeys(PAGE_DOWN)
                         .perform();
 
@@ -198,15 +178,31 @@ public class YandexMarketPage extends BasePage {
         return price;
     }
 
+    /**
+     * Проверяет, что все товары, сохранённые в контексте, соответствуют заданным брендам и моделям.
+     * <p>
+     * Метод объединяет списки {@code brands} и {@code subbrands} в один список допустимых значений,
+     * после чего проходит по коллекции товаров из контекста {@link Context#PRODUCTS_ON_PAGE} и проверяет,
+     * что заголовок каждого товара содержит хотя бы одно из допустимых значений (без учёта регистра).
+     * <p>
+     * Если находятся товары, не соответствующие фильтрам, их названия добавляются в список {@code wrongTitles}.
+     * В конце выполняется проверка через {@code AllureAssert.assertTrue} с выводом подробного сообщения
+     * об ошибке в Allure.
+     *
+     * @param brands список основных брендов, которые должны присутствовать в названии товара
+     * @param subbrands список дополнительных моделей/подбрендов, которые также допускаются в названии товара
+     * @return текущий экземпляр страницы {@code YandexMarketPage} для поддержки chain-вызовов
+     *
+     * @author Сергей Лужин
+     */
     @Step("Проверяем, что найденные товары соответсвуют фильтрам товаров {brands} и {subbrands}")
     public YandexMarketPage checkThatProductsOnPageBelongTo(List<String> brands, List<String> subbrands) {
         List<String> wrongTitles = new ArrayList<>();
-
         List<String> combinedBrandsAndSubbrands = new ArrayList<>(brands);
         combinedBrandsAndSubbrands.addAll(subbrands);
         System.out.println(combinedBrandsAndSubbrands);
 
-        for (Product product: productsOnPage) {
+        for (Product product: context.<ArrayList<Product>>get(Context.PRODUCTS_ON_PAGE)) {
             boolean containsBrand = combinedBrandsAndSubbrands.stream()
                     .map(String::toLowerCase)
                     .anyMatch(brand -> product.getTitle().toLowerCase().contains(brand));

@@ -53,4 +53,13 @@ public interface TestProperties extends Config {
      */
     @Config.Key("driver.chrome")
     String driverChrome();
+
+    /**
+     * Возвращает путь к исполняемому файлу ChromeDriver старой версии.
+     *
+     * @return строка с путем к ChromeDriver
+     * @author Сергей Лужин
+     */
+    @Config.Key("driver.chrome.old")
+    String driverChromeOld();
 }

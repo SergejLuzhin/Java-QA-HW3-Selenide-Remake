@@ -41,7 +41,7 @@ public class CustomAllureSelenide extends AllureSelenide {
     public CustomAllureSelenide(AllureLifecycle lifecycle) {
         this.saveScreenshots = true;
         this.savePageHtml = false;
-        this.includeSelenideLocatorsSteps = true;
+        this.includeSelenideLocatorsSteps = false;
         this.logTypesToSave = new HashMap();
         this.lifecycle = lifecycle;
     }
